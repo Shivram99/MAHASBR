@@ -5,10 +5,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import com.mahasbr.dto.PageResponse;
 import com.mahasbr.dto.RoleDto;
 import com.mahasbr.dto.UserDto;
 import com.mahasbr.dto.UserProfileDto;
@@ -18,9 +24,11 @@ import com.mahasbr.entity.UserProfileEntity;
 import com.mahasbr.exception.ResourceNotFoundException;
 import com.mahasbr.repository.DivisionRepository;
 import com.mahasbr.repository.RoleRepository;
+import com.mahasbr.repository.UserSpecifications;
 import com.mahasbr.repository.UserRepository;
 import com.mahasbr.util.TemporaryPasswordGenerator;
 
+import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -28,17 +36,38 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class UserService {
 
+    static final int MAX_PAGE_SIZE = 100;
+
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final DivisionRepository divisionRepository;
     private final UserRoleLocationPolicyService userRoleLocationPolicyService;
+    private final RefreshTokenService refreshTokenService;
 
     // Get all users
     public List<UserDto> getAllUsers() {
         return userRepository.findAll().stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * One page of users, optionally narrowed by a search text. Sorted by username (then id, so paging is
+     * stable). The size is capped so a client cannot ask for the whole table in one call.
+     *
+     * @param page zero-based page index
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public PageResponse<UserDto> getUsersPage(String search, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        Pageable pageable = PageRequest.of(safePage, safeSize,
+                Sort.by(Sort.Order.asc("username").ignoreCase(), Sort.Order.asc("id")));
+
+        return PageResponse.of(
+                userRepository.findAll(UserSpecifications.matchesSearch(search), pageable),
+                this::toDto);
     }
 
     // Get user by ID
@@ -102,12 +131,36 @@ public class UserService {
         userRepository.deleteById(id);
     }
 
+    /** Switches a user on or off. A deactivated user cannot sign in and loses any open session. */
+    @Transactional
+    public UserDto setActive(Long id, boolean active) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id " + id));
+
+        if (!active) {
+            String currentUsername = SecurityContextHolder.getContext().getAuthentication() != null
+                    ? SecurityContextHolder.getContext().getAuthentication().getName()
+                    : null;
+            if (user.getUsername().equalsIgnoreCase(currentUsername)) {
+                throw new IllegalArgumentException("You cannot deactivate your own account.");
+            }
+        }
+
+        user.setActive(active);
+        User saved = userRepository.save(user);
+        if (!active) {
+            refreshTokenService.revoke(saved.getUsername());   // no silent renewal for a deactivated user
+        }
+        return toDto(saved);
+    }
+
     private UserDto toDto(User user) {
         UserDto dto = new UserDto();
         dto.setId(user.getId());
         dto.setUsername(user.getUsername());
         dto.setEmail(user.getEmail());
         dto.setIsFirstTimeLogin(user.getIsFirstTimeLogin());
+        dto.setActive(!Boolean.FALSE.equals(user.getActive()));
         dto.setRegistryId(user.getRegistry() != null ? user.getRegistry().getId() : null);
         dto.setDistrictId(user.getDistrict() != null ? user.getDistrict().getDistrictId() : null);
         dto.setDivisionCode(user.getDivisionCode() != null ? user.getDivisionCode() : null);

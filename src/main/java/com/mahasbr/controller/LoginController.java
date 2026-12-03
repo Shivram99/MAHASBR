@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -134,6 +135,10 @@ public class LoginController {
 
             return ResponseEntity.ok(new JwtResponse(jwt, "Bearer", userDto));
 
+        } catch (DisabledException ex) {
+            auditService.logEvent(loginRequest.getUsername(), "LOGIN_FAILED_DEACTIVATED", false, request, "Account deactivated", 403,request.getMethod());
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Your account has been deactivated. Please contact the administrator."));
         } catch (BadCredentialsException ex) {
             auditService.logEvent(loginRequest.getUsername(), "LOGIN_FAILED", false, request, ex.getMessage(), 401,request.getMethod());
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -175,6 +180,12 @@ public class LoginController {
             refreshTokenService.revoke(stored.getUsername());
             clearRefreshCookie(response, request);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Session expired. Please login again."));
+        }
+
+        if (!userDetails.isEnabled()) {
+            refreshTokenService.revoke(stored.getUsername());
+            clearRefreshCookie(response, request);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Your account has been deactivated."));
         }
 
         Authentication authentication = new UsernamePasswordAuthenticationToken(userDetails, null,

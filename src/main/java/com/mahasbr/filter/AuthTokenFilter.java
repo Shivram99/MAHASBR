@@ -67,6 +67,13 @@ public class AuthTokenFilter extends OncePerRequestFilter {
 
 				UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
+					// An admin deactivated this user: the token is still signed and unexpired, but must stop working now.
+					if (!userDetails.isEnabled()) {
+						logger.warn("Rejected request from deactivated user {}", username);
+						writeUnauthorizedResponse(response, "Your account has been deactivated. Please contact the administrator.");
+						return;
+					}
+
 				UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
 						userDetails, null, userDetails.getAuthorities());
 

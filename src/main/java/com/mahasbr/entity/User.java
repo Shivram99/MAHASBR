@@ -55,6 +55,9 @@ public class User extends Auditable {
 	
 	private Boolean isFirstTimeLogin = true;
 
+	/** false = deactivated by an admin: cannot sign in or use an existing session. NULL (old rows) counts as active. */
+	private Boolean active = true;
+
 	@ManyToMany(fetch = FetchType.LAZY)
 	@JoinTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"), inverseJoinColumns = @JoinColumn(name = "role_id"))
 	private Set<Role> roles = new HashSet<>();

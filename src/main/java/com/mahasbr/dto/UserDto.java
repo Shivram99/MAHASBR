@@ -34,6 +34,9 @@ public class UserDto {
 
     private Boolean isFirstTimeLogin;
 
+    /** Whether the user may sign in. Changed only through the activate/deactivate endpoints, not by "update user". */
+    private Boolean active;
+
     /**
      * Set only in the response to "create user", so the admin can hand it to the user once.
      * READ_ONLY: a client can never send it in. It is never stored in plain text.

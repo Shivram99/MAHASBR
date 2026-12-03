@@ -32,6 +32,8 @@ public class UserDetailsImpl implements UserDetails {
 	private Long registryId;
 	private Long districtId;
 
+	private boolean enabled = true;
+
 	private Collection<? extends GrantedAuthority> authorities;
 	 public UserDetailsImpl(
 	            Long id,
@@ -69,7 +71,7 @@ public class UserDetailsImpl implements UserDetails {
 		            ? user.getDistrict().getDistrictId()
 		            : null;
 
-		    return new UserDetailsImpl(
+		    UserDetailsImpl details = new UserDetailsImpl(
 		            user.getId(),                 // userId
 		            user.getUsername(),           // username
 		            user.getPassword(),           // password
@@ -79,6 +81,8 @@ public class UserDetailsImpl implements UserDetails {
 		            registryId,                   // ✅ registryId
 		            districtId                    // ✅ districtId
 		    );
+		    details.enabled = !Boolean.FALSE.equals(user.getActive());   // NULL (old rows) = active
+		    return details;
 		}
 
 
@@ -118,7 +122,7 @@ public class UserDetailsImpl implements UserDetails {
 
 	@Override
 	public boolean isEnabled() {
-		return true;
+		return enabled;
 	}
 
 	public Set<Role> getRoles() {
