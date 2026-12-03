@@ -112,7 +112,7 @@ public class WebSecurityConfig { // extends WebSecurityConfigurerAdapter {
 				.authorizeHttpRequests(auth -> auth
 						.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.FORWARD, DispatcherType.ERROR)
 						.permitAll()
-						.requestMatchers("/api/auth/signin").permitAll()
+						.requestMatchers("/api/auth/signin", "/api/auth/refresh", "/api/auth/logout").permitAll()
 
 						// Menu changes: admin only. These must come BEFORE the /citizenSearch/** permitAll,
 						// because the first matching rule wins. Reading menus (GET, incl. /menus/my) stays open.
