@@ -164,6 +164,18 @@ public class RegistryApiClient {
 		try {
 			JsonNode root = objectMapper.readTree(body);
 			JsonNode list = root.isArray() ? root : findList(root);
+				if (list == null) {
+					// A single record comes back as {"Response": {...}} instead of a list.
+					JsonNode single = root.get("Response");
+					if (single != null && single.isObject() && single.has("siNo")) {
+						return new ArrayList<>(List.of(single));
+					}
+				}
+			if (list == null && isNoRecordsReply(root)) {
+				// Many APIs answer an empty period with a message object instead of []; that is zero records, not a failure.
+				log.info("{} reports no records for {} to {}: {}", config.getServiceName(), from, to, abbreviate(body));
+				return List.of();
+			}
 			if (list == null) {
 				throw new IllegalStateException("Expected a JSON list of records from " + config.getServiceName()
 						+ " but got: " + abbreviate(body));
@@ -296,6 +308,33 @@ public class RegistryApiClient {
 			}
 		}
 		return onlyList;
+	}
+
+	/** "No record found", "No data available", "Data not found", ... in any text field. */
+	private static final java.util.regex.Pattern NO_RECORDS = java.util.regex.Pattern.compile(
+			"\\bno\\s+(?:\\w+\\s+)?(?:records?|data|results?|establishments?|entries)\\b"
+					+ "|\\b(?:records?|data|results?)\\s+(?:is\\s+|are\\s+)?not\\s+(?:found|available)\\b",
+			java.util.regex.Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * True if an object reply (no list in it) just says there was nothing to return: an empty object,
+	 * or a message such as {"Message":"No record found"}. Login errors, HTML pages and other
+	 * replies do not match, so they still fail the sync visibly.
+	 */
+	private static boolean isNoRecordsReply(JsonNode root) {
+		if (root == null || !root.isObject()) {
+			return false;
+		}
+		if (root.isEmpty()) {
+			return true;
+		}
+		StringBuilder text = new StringBuilder();
+		root.fields().forEachRemaining(entry -> {
+			if (entry.getValue().isTextual()) {
+				text.append(entry.getValue().asText()).append(' ');
+			}
+		});
+		return NO_RECORDS.matcher(text).find();
 	}
 
 	private static String abbreviate(String text) {
